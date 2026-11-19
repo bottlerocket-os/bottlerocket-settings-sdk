@@ -45,11 +45,13 @@ mod test {
     use bottlerocket_modeled_types::{
         MigProfile, NvidiaDeviceIdStrategy, NvidiaDeviceListStrategy,
         NvidiaDeviceListStrategyValues, NvidiaDevicePartitioningStrategy,
-        NvidiaDeviceSharingStrategy, NvidiaGpuModel, NvidiaMigSettings, NvidiaMpsSettings,
-        NvidiaTimeSlicingSettings,
+        NvidiaDeviceSharingStrategy, NvidiaDisableHealthChecks, NvidiaGpuModel, NvidiaMigSettings,
+        NvidiaMpsSettings, NvidiaTimeSlicingSettings,
     };
     use bounded_integer::BoundedI32;
-    use std::collections::HashMap;
+    use std::collections::{BTreeSet, HashMap};
+    use std::num::NonZeroU64;
+    use test_case::test_case;
 
     #[test]
     fn test_generate_kubelet_device_plugins() {
@@ -72,6 +74,83 @@ mod test {
                 .unwrap()
                 .device_sharing_strategy,
             Some(NvidiaDeviceSharingStrategy::Mps)
+        );
+    }
+
+    #[test]
+    fn test_serde_kubelet_device_plugins_with_disable_health_checks() {
+        let test_json = r#"{"nvidia":{"enabled":true,"pass-device-specs":true,"device-id-strategy":"index","device-list-strategy":"volume-mounts","disable-health-checks":[94,119]}}"#;
+        let device_plugins: KubeletDevicePluginsV1 = serde_json::from_str(test_json).unwrap();
+        assert_eq!(
+            device_plugins,
+            KubeletDevicePluginsV1 {
+                nvidia: Some(NvidiaDevicePluginSettings {
+                    enabled: Some(true),
+                    pass_device_specs: Some(true),
+                    device_id_strategy: Some(NvidiaDeviceIdStrategy::Index),
+                    device_list_strategy: Some(NvidiaDeviceListStrategy::Scalar(
+                        NvidiaDeviceListStrategyValues::VolumeMounts
+                    )),
+                    disable_health_checks: Some(NvidiaDisableHealthChecks::Xids(BTreeSet::from([
+                        NonZeroU64::new(94).unwrap(),
+                        NonZeroU64::new(119).unwrap(),
+                    ]))),
+                    ..NvidiaDevicePluginSettings::default()
+                })
+            }
+        );
+        let serialized = serde_json::to_string(&device_plugins).unwrap();
+        assert_eq!(serialized, test_json);
+
+        // No cross-field rules apply; the value is accepted as-is.
+        assert!(KubeletDevicePluginsV1::validate(device_plugins, None).is_ok());
+    }
+
+    #[test]
+    fn test_serde_kubelet_device_plugins_disable_health_checks_all() {
+        let device_plugins: KubeletDevicePluginsV1 =
+            serde_json::from_str(r#"{"nvidia":{"disable-health-checks":" ALL "}}"#).unwrap();
+        assert_eq!(
+            device_plugins
+                .nvidia
+                .as_ref()
+                .unwrap()
+                .disable_health_checks,
+            Some(NvidiaDisableHealthChecks::All)
+        );
+        assert_eq!(
+            serde_json::to_string(&device_plugins).unwrap(),
+            r#"{"nvidia":{"disable-health-checks":"all"}}"#
+        );
+    }
+
+    #[test_case(r#""""#; "empty string")]
+    #[test_case("[]"; "empty list")]
+    fn test_serde_kubelet_device_plugins_empty_disable_health_checks(value: &str) {
+        let test_json = format!(r#"{{"nvidia":{{"disable-health-checks":{value}}}}}"#);
+        let device_plugins: KubeletDevicePluginsV1 = serde_json::from_str(&test_json).unwrap();
+        assert_eq!(
+            serde_json::to_string(&device_plugins).unwrap(),
+            r#"{"nvidia":{"disable-health-checks":[]}}"#
+        );
+    }
+
+    #[test_case(r#""94""#; "xid as string")]
+    #[test_case(r#""94,119""#; "comma separated string")]
+    #[test_case(r#""xids""#; "upstream xids alias")]
+    #[test_case("94"; "bare number")]
+    #[test_case("[0]"; "xid zero")]
+    #[test_case("[94,94]"; "duplicate xid")]
+    #[test_case(r#"["94"]"#; "string entry")]
+    #[test_case("true"; "boolean")]
+    fn test_serde_kubelet_device_plugins_rejects_bad_disable_health_checks(value: &str) {
+        let test_json = format!(r#"{{"nvidia":{{"disable-health-checks":{value}}}}}"#);
+        let err = serde_json::from_str::<KubeletDevicePluginsV1>(&test_json)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("disable-health-checks value") && err.contains(r#"Must be "all""#),
+            "{value}: {err}"
         );
     }
 
@@ -105,6 +184,7 @@ mod test {
                             MigProfile::try_from("1g.5gb").unwrap()
                         )]))
                     }),
+                    disable_health_checks: None,
                 })
             }
         );
@@ -141,6 +221,7 @@ mod test {
                             MigProfile::try_from("1g.5gb").unwrap()
                         )]))
                     }),
+                    disable_health_checks: None,
                 })
             }
         );

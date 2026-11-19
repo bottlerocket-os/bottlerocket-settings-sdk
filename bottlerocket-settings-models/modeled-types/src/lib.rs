@@ -15,6 +15,13 @@ pub mod error {
     // verbose. Declaring a type to simplify it.
     type PEMToX509ParseError = x509_parser::nom::Err<x509_parser::error::X509Error>;
 
+    pub const NVIDIA_DISABLE_HEALTH_CHECKS_INVALID: &str =
+        "Invalid NVIDIA device plugin disable-health-checks value";
+
+    pub const NVIDIA_DISABLE_HEALTH_CHECKS_ACCEPTED_VALUES: &str =
+        "Must be \"all\", a list of unique \
+        non-zero Xid numbers (e.g. [94] or [94, 119]), or \"\" or [] to restore the default";
+
     #[derive(Debug, Snafu)]
     #[snafu(visibility(pub(super)))]
     pub enum Error {
@@ -196,6 +203,51 @@ pub mod error {
             input
         ))]
         InvalidMaxAllowableNumaNodesValue { input: u32 },
+        #[snafu(display(
+            "{} '{}': the only accepted strings are \"all\" and \"\". {}",
+            NVIDIA_DISABLE_HEALTH_CHECKS_INVALID,
+            input,
+            NVIDIA_DISABLE_HEALTH_CHECKS_ACCEPTED_VALUES
+        ))]
+        InvalidNvidiaDisableHealthChecksKeyword { input: String },
+
+        #[snafu(display(
+            "{} '{}': list entry {} is not a positive whole number. {}",
+            NVIDIA_DISABLE_HEALTH_CHECKS_INVALID,
+            input,
+            entry,
+            NVIDIA_DISABLE_HEALTH_CHECKS_ACCEPTED_VALUES
+        ))]
+        InvalidNvidiaXid { input: String, entry: String },
+
+        #[snafu(display(
+            "{} '{}': Xid 0 is not allowed, because the device \
+            plugin treats it as \"all Xids\"; to turn off all health checks, use \"all\". {}",
+            NVIDIA_DISABLE_HEALTH_CHECKS_INVALID,
+            input,
+            NVIDIA_DISABLE_HEALTH_CHECKS_ACCEPTED_VALUES
+        ))]
+        NvidiaXidZero { input: String },
+
+        #[snafu(display(
+            "{} '{}': Xid {} is listed more than once. {}",
+            NVIDIA_DISABLE_HEALTH_CHECKS_INVALID,
+            input,
+            xid,
+            NVIDIA_DISABLE_HEALTH_CHECKS_ACCEPTED_VALUES
+        ))]
+        DuplicateNvidiaXid {
+            input: String,
+            xid: std::num::NonZeroU64,
+        },
+
+        #[snafu(display(
+            "{} '{}': invalid type. {}",
+            NVIDIA_DISABLE_HEALTH_CHECKS_INVALID,
+            input,
+            NVIDIA_DISABLE_HEALTH_CHECKS_ACCEPTED_VALUES
+        ))]
+        InvalidNvidiaDisableHealthChecksType { input: String },
     }
 
     /// Creates a `ValidationError` with a consistent message for strings with regex validations
