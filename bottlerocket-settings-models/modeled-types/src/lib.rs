@@ -120,6 +120,9 @@ pub mod error {
         #[snafu(display("Invalid sysctl key '{}': {}", input, msg))]
         InvalidSysctlKey { input: String, msg: String },
 
+        #[snafu(display("Invalid Kubernetes default pod sysctls key '{}': {}", input, msg))]
+        InvalidKubernetesDefaultPodSysctlsKey { input: String, msg: String },
+
         #[snafu(display("Invalid input for field {}: {}", field, source))]
         InvalidPlainValue {
             field: String,
