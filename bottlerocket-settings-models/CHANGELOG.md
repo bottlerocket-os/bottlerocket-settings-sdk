@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Added `settings.kubernetes.default-pod-sysctls` for kubelet's `defaultPodSysctls`
+  (KEP-5996), with dot-separated sysctl keys and single-line string values
+
 - See [unreleased changes here]
 
 [unreleased changes here]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/compare/bottlerocket-settings-models-v0.33.0...HEAD
