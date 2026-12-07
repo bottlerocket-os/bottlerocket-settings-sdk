@@ -491,6 +491,172 @@ mod test_kubernetes_bootstrap_token {
 
 // =^..^=   =^..^=   =^..^=   =^..^=   =^..^=   =^..^=   =^..^=   =^..^=   =^..^=
 
+/// KubernetesDefaultPodSysctlsKey represents a sysctl name used as a key in kubelet's
+/// `defaultPodSysctls`.  Keys are quoted and separated by dots, e.g. "net.core.somaxconn".
+///
+/// Whether the sysctl is namespaced (and therefore usable as a pod default) is left to kubelet,
+/// which owns that list.  It stores the original string and makes it accessible through standard
+/// traits.
+// https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/#setting-sysctls-for-all-pods
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct KubernetesDefaultPodSysctlsKey {
+    inner: String,
+}
+
+lazy_static! {
+    /// Pattern matching the name of a sysctl key in `defaultPodSysctls`.
+    pub(crate) static ref KUBERNETES_DEFAULT_POD_SYSCTLS_KEY: Regex =
+        Regex::new(r"^[a-zA-Z0-9._-]{1,128}$").unwrap();
+}
+
+impl TryFrom<&str> for KubernetesDefaultPodSysctlsKey {
+    type Error = error::Error;
+
+    fn try_from(input: &str) -> Result<Self, Self::Error> {
+        crate::reject_control_chars(input, "KubernetesDefaultPodSysctlsKey")?;
+        ensure!(
+            !input.contains('/'),
+            error::InvalidKubernetesDefaultPodSysctlsKeySnafu {
+                input,
+                msg: "must use '.' as the separator, not '/'".to_string(),
+            }
+        );
+        ensure!(
+            !input.contains(".."),
+            error::InvalidKubernetesDefaultPodSysctlsKeySnafu {
+                input,
+                msg: "must not contain '..'".to_string(),
+            }
+        );
+        ensure!(
+            !input.starts_with('.'),
+            error::InvalidKubernetesDefaultPodSysctlsKeySnafu {
+                input,
+                msg: "must not start with '.'".to_string(),
+            }
+        );
+        ensure!(
+            KUBERNETES_DEFAULT_POD_SYSCTLS_KEY.is_match(input),
+            error::InvalidKubernetesDefaultPodSysctlsKeySnafu {
+                input,
+                msg: format!("must match pattern {}", *KUBERNETES_DEFAULT_POD_SYSCTLS_KEY),
+            }
+        );
+        Ok(KubernetesDefaultPodSysctlsKey {
+            inner: input.to_string(),
+        })
+    }
+}
+
+string_impls_for!(
+    KubernetesDefaultPodSysctlsKey,
+    "KubernetesDefaultPodSysctlsKey"
+);
+
+#[cfg(test)]
+mod test_kubernetes_default_pod_sysctls_key {
+    use super::KubernetesDefaultPodSysctlsKey;
+    use std::convert::TryFrom;
+
+    #[test]
+    fn good_keys() {
+        for ok in &[
+            "net.core.somaxconn",
+            "net.ipv4.ip_local_port_range",
+            "net.ipv4.conf.enp0s42f3.igmpv3_unsolicited_report_interval",
+            "kernel.shm_rmid_forced",
+            "kernel.sem",
+            "fs.mqueue.msg_max",
+            "kernel.domainname",
+            "user.max_user_namespaces",
+            // Format only: kubelet decides whether a key is namespaced
+            "vm.swappiness",
+            "net.ipv4.made_up",
+            // Shortest allowed
+            "a",
+            // Longest allowed
+            &"a".repeat(128),
+            // All allowed characters
+            "-.0123456789_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        ] {
+            KubernetesDefaultPodSysctlsKey::try_from(*ok).unwrap();
+        }
+    }
+
+    #[test]
+    fn bad_keys() {
+        for err in &[
+            // Too long
+            &"a".repeat(129),
+            // Too short
+            "",
+            // Slash separators are not supported
+            "net/core/somaxconn",
+            "net/ipv4.conf.enp0s42f3/igmpv3_unsolicited_report_interval",
+            "/net.core.somaxconn",
+            // Empty segments and leading dot
+            "net..core",
+            "../net.core.somaxconn",
+            ".net.core.somaxconn",
+            // Whitespace and control characters
+            "net core somaxconn",
+            "net.core.somaxconn\n",
+            "net.core\tsomaxconn",
+            // Invalid characters
+            "net.core.somaxconn!",
+            "!",
+            "@",
+            "#",
+            "$",
+            "%",
+            "^",
+            "&",
+            "*",
+            "(",
+            ")",
+            "=",
+            ":",
+            "\"",
+            "'",
+            "\\",
+            "|",
+            "~",
+            "`",
+        ] {
+            KubernetesDefaultPodSysctlsKey::try_from(*err).unwrap_err();
+        }
+    }
+
+    #[test]
+    fn slash_error_message() {
+        let err = KubernetesDefaultPodSysctlsKey::try_from("net/core/somaxconn")
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            err,
+            "Invalid Kubernetes default pod sysctls key 'net/core/somaxconn': \
+             must use '.' as the separator, not '/'"
+        );
+    }
+
+    #[test]
+    fn serde_round_trip() {
+        let key: KubernetesDefaultPodSysctlsKey =
+            serde_json::from_str(r#""net.core.somaxconn""#).unwrap();
+        assert_eq!(key.as_ref(), "net.core.somaxconn");
+        assert_eq!(
+            serde_json::to_string(&key).unwrap(),
+            r#""net.core.somaxconn""#
+        );
+        assert!(
+            serde_json::from_str::<KubernetesDefaultPodSysctlsKey>(r#""net/core/somaxconn""#)
+                .is_err()
+        );
+    }
+}
+
+// =^..^=   =^..^=   =^..^=   =^..^=   =^..^=   =^..^=   =^..^=   =^..^=   =^..^=
+
 /// KubernetesEvictionKey represents a string that contains a valid Kubernetes eviction key.
 /// https://kubernetes.io/docs/tasks/administer-cluster/out-of-resource/
 

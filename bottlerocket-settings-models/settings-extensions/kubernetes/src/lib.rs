@@ -4,13 +4,14 @@ use bottlerocket_modeled_types::{
     CpuManagerPolicy, CredentialProvider, DNSDomain, Identifier, IntegerPercent, KernelCpuSetValue,
     KubernetesAuthenticationMode, KubernetesBootstrapToken, KubernetesCPUManagerPolicyOption,
     KubernetesCloudProvider, KubernetesClusterDnsIp, KubernetesClusterName,
-    KubernetesDurationValue, KubernetesEvictionKey, KubernetesHostnameOverrideSource,
-    KubernetesIdsPerPodValue, KubernetesLabelKey, KubernetesLabelValue,
-    KubernetesMemoryManagerPolicy, KubernetesMemoryReservation, KubernetesMemoryReservationPolicy,
-    KubernetesMemorySwapBehavior, KubernetesMemoryThrottlingFactor, KubernetesQuantityValue,
-    KubernetesReservedResourceKey, KubernetesTaintValue, KubernetesThresholdValue,
-    KubernetesTopologyManagerPolicyOptions, NonNegativeInteger, SingleLineString,
-    TopologyManagerPolicy, TopologyManagerScope, Url, ValidBase64, ValidLinuxHostname,
+    KubernetesDefaultPodSysctlsKey, KubernetesDurationValue, KubernetesEvictionKey,
+    KubernetesHostnameOverrideSource, KubernetesIdsPerPodValue, KubernetesLabelKey,
+    KubernetesLabelValue, KubernetesMemoryManagerPolicy, KubernetesMemoryReservation,
+    KubernetesMemoryReservationPolicy, KubernetesMemorySwapBehavior,
+    KubernetesMemoryThrottlingFactor, KubernetesQuantityValue, KubernetesReservedResourceKey,
+    KubernetesTaintValue, KubernetesThresholdValue, KubernetesTopologyManagerPolicyOptions,
+    NonNegativeInteger, SingleLineString, TopologyManagerPolicy, TopologyManagerScope, Url,
+    ValidBase64, ValidLinuxHostname,
 };
 use bottlerocket_settings_sdk::{GenerateResult, SettingsModel};
 
@@ -55,6 +56,7 @@ pub struct KubernetesSettingsV1 {
     kube_reserved: HashMap<KubernetesReservedResourceKey, KubernetesQuantityValue>,
     system_reserved: HashMap<KubernetesReservedResourceKey, KubernetesQuantityValue>,
     allowed_unsafe_sysctls: Vec<SingleLineString>,
+    default_pod_sysctls: HashMap<KubernetesDefaultPodSysctlsKey, SingleLineString>,
     server_tls_bootstrap: bool,
     cloud_provider: KubernetesCloudProvider,
     registry_qps: i32,
@@ -167,6 +169,7 @@ mod test {
                 kube_reserved: None,
                 system_reserved: None,
                 allowed_unsafe_sysctls: None,
+                default_pod_sysctls: None,
                 server_tls_bootstrap: None,
                 cloud_provider: None,
                 registry_qps: None,
@@ -351,6 +354,67 @@ mod test {
             r#"{"memory-throttling-factor": "0.8"}"#,
         ] {
             assert!(serde_json::from_str::<KubernetesSettingsV1>(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn test_serde_default_pod_sysctls() {
+        // Opt-in: omitted field reads back as None and is not serialized.
+        let without: KubernetesSettingsV1 =
+            serde_json::from_str(r#"{"cluster-name": "my-cluster"}"#).unwrap();
+        assert!(without.default_pod_sysctls.is_none());
+        assert!(serde_json::to_value(without)
+            .unwrap()
+            .get("default-pod-sysctls")
+            .is_none());
+
+        // Dotted keys stay a single map key; values may contain spaces.
+        let input = serde_json::json!({
+            "default-pod-sysctls": {
+                "net.ipv4.ip_local_port_range": "1024 65000",
+                "net.core.somaxconn": "4096",
+                "kernel.shm_rmid_forced": "1",
+                "kernel.sem": "250 32000 100 128"
+            }
+        });
+        let with: KubernetesSettingsV1 = serde_json::from_value(input.clone()).unwrap();
+        let sysctls = with.default_pod_sysctls.as_ref().unwrap();
+        assert_eq!(sysctls.len(), 4);
+        assert_eq!(
+            sysctls
+                .get(
+                    &KubernetesDefaultPodSysctlsKey::try_from("net.ipv4.ip_local_port_range")
+                        .unwrap()
+                )
+                .map(|v| v.as_ref()),
+            Some("1024 65000")
+        );
+        assert_eq!(serde_json::to_value(with).unwrap(), input);
+    }
+
+    #[test]
+    fn test_serde_default_pod_sysctls_rejects_invalid() {
+        for invalid in [
+            // Slash separators are not supported
+            serde_json::json!({"net/core/somaxconn": "4096"}),
+            // Key format
+            serde_json::json!({"../net.core.somaxconn": "4096"}),
+            serde_json::json!({".net.core.somaxconn": "4096"}),
+            serde_json::json!({"net.core.somaxconn!": "4096"}),
+            serde_json::json!({"net core somaxconn": "4096"}),
+            serde_json::json!({"": "4096"}),
+            // Values must be single-line strings
+            serde_json::json!({"net.core.somaxconn": "4096\n1"}),
+            serde_json::json!({"net.core.somaxconn": "4096\r"}),
+            serde_json::json!({"net.core.somaxconn": 4096}),
+            // Must be a map
+            serde_json::json!(["net.core.somaxconn"]),
+        ] {
+            let input = serde_json::json!({"default-pod-sysctls": invalid});
+            assert!(
+                serde_json::from_value::<KubernetesSettingsV1>(input.clone()).is_err(),
+                "{input} should be rejected"
+            );
         }
     }
 }
