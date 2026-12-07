@@ -1,6 +1,6 @@
 //! Settings related to Container Runtime
 use bottlerocket_model_derive::model;
-use bottlerocket_modeled_types::deserialize_optional_chunk_size;
+use bottlerocket_modeled_types::{deserialize_optional_chunk_size, ProtectedMemoryValue};
 use bottlerocket_settings_sdk::{GenerateResult, SettingsModel};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
@@ -20,6 +20,7 @@ pub struct ContainerRuntimeSettingsV1 {
     enable_unprivileged_ports: bool,
     enable_unprivileged_icmp: bool,
     snapshotter: Snapshotter,
+    protected_memory: ProtectedMemoryValue,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -77,6 +78,7 @@ mod test {
                 enable_unprivileged_ports: None,
                 enable_unprivileged_icmp: None,
                 snapshotter: None,
+                protected_memory: None,
             }))
         )
     }
@@ -108,6 +110,7 @@ mod test {
                 enable_unprivileged_ports: Some(true),
                 enable_unprivileged_icmp: Some(false),
                 snapshotter: Some(Snapshotter::Soci),
+                protected_memory: None,
             }
         );
 
@@ -153,6 +156,7 @@ mod test {
                 enable_unprivileged_ports: Some(false),
                 enable_unprivileged_icmp: Some(true),
                 snapshotter: Some(Snapshotter::Overlayfs),
+                protected_memory: None,
             }
         );
     }
@@ -170,5 +174,33 @@ mod test {
             container_runtime_settings.concurrent_download_chunk_size,
             None
         );
+    }
+
+    #[test]
+    fn protected_memory_round_trips_quantities() {
+        for value in [
+            "128Mi",
+            "0",
+            "0Mi",
+            "129000000",
+            "1Ti",
+            "18446744073709551614",
+        ] {
+            let input = json!({"protected-memory": value});
+            let settings: ContainerRuntimeSettingsV1 =
+                serde_json::from_value(input.clone()).unwrap();
+            assert_eq!(serde_json::to_value(settings).unwrap(), input, "{value}");
+        }
+    }
+
+    #[test]
+    fn protected_memory_rejects_invalid_values() {
+        for value in [json!("-1Mi"), json!("10%"), json!(128), json!(true)] {
+            let input = json!({"protected-memory": value});
+            assert!(
+                serde_json::from_value::<ContainerRuntimeSettingsV1>(input).is_err(),
+                "{value}"
+            );
+        }
     }
 }

@@ -9,8 +9,9 @@ use bottlerocket_modeled_types::{
     KubernetesMemoryManagerPolicy, KubernetesMemoryReservation, KubernetesMemoryReservationPolicy,
     KubernetesMemorySwapBehavior, KubernetesMemoryThrottlingFactor, KubernetesQuantityValue,
     KubernetesReservedResourceKey, KubernetesTaintValue, KubernetesThresholdValue,
-    KubernetesTopologyManagerPolicyOptions, NonNegativeInteger, SingleLineString,
-    TopologyManagerPolicy, TopologyManagerScope, Url, ValidBase64, ValidLinuxHostname,
+    KubernetesTopologyManagerPolicyOptions, NonNegativeInteger, ProtectedMemoryValue,
+    SingleLineString, TopologyManagerPolicy, TopologyManagerScope, Url, ValidBase64,
+    ValidLinuxHostname,
 };
 use bottlerocket_settings_sdk::{GenerateResult, SettingsModel};
 
@@ -53,6 +54,7 @@ pub struct KubernetesSettingsV1 {
     eviction_soft_grace_period: HashMap<KubernetesEvictionKey, KubernetesDurationValue>,
     eviction_max_pod_grace_period: NonNegativeInteger,
     kube_reserved: HashMap<KubernetesReservedResourceKey, KubernetesQuantityValue>,
+    kubelet_protected_memory: ProtectedMemoryValue,
     system_reserved: HashMap<KubernetesReservedResourceKey, KubernetesQuantityValue>,
     allowed_unsafe_sysctls: Vec<SingleLineString>,
     server_tls_bootstrap: bool,
@@ -165,6 +167,7 @@ mod test {
                 eviction_soft_grace_period: None,
                 eviction_max_pod_grace_period: None,
                 kube_reserved: None,
+                kubelet_protected_memory: None,
                 system_reserved: None,
                 allowed_unsafe_sysctls: None,
                 server_tls_bootstrap: None,
@@ -351,6 +354,48 @@ mod test {
             r#"{"memory-throttling-factor": "0.8"}"#,
         ] {
             assert!(serde_json::from_str::<KubernetesSettingsV1>(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn kubelet_protected_memory_is_optional() {
+        let settings: KubernetesSettingsV1 = serde_json::from_str("{}").unwrap();
+        assert!(settings.kubelet_protected_memory.is_none());
+        assert!(serde_json::to_value(settings)
+            .unwrap()
+            .get("kubelet-protected-memory")
+            .is_none());
+    }
+
+    #[test]
+    fn kubelet_protected_memory_round_trips_quantities() {
+        for value in [
+            "128Mi",
+            "0",
+            "0Mi",
+            "129000000",
+            "1Ti",
+            "18446744073709551614",
+        ] {
+            let input = serde_json::json!({"kubelet-protected-memory": value});
+            let settings: KubernetesSettingsV1 = serde_json::from_value(input.clone()).unwrap();
+            assert_eq!(serde_json::to_value(settings).unwrap(), input, "{value}");
+        }
+    }
+
+    #[test]
+    fn kubelet_protected_memory_rejects_invalid_values() {
+        for value in [
+            serde_json::json!("-1Mi"),
+            serde_json::json!("10%"),
+            serde_json::json!(128),
+            serde_json::json!(true),
+        ] {
+            let input = serde_json::json!({"kubelet-protected-memory": value});
+            assert!(
+                serde_json::from_value::<KubernetesSettingsV1>(input).is_err(),
+                "{value}"
+            );
         }
     }
 }

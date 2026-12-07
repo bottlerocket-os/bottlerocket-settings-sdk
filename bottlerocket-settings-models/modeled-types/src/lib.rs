@@ -83,6 +83,12 @@ pub mod error {
         InvalidHugepageSize { input: String, msg: String },
 
         #[snafu(display(
+            "Invalid protected memory value '{input}': use integer bytes with an optional Ki, Mi, Gi or Ti unit, at most {}",
+            crate::ProtectedMemoryValue::MAX_BYTES
+        ))]
+        InvalidProtectedMemory { input: String },
+
+        #[snafu(display(
             "Invalid hugepages allocation '{}'. Must be either a non-negative \
             integer or a comma separated list of \"<node>:<pages>\" pairs (e.g. \"0:128,1:256\")",
             input
@@ -333,6 +339,7 @@ mod hugepages;
 mod iec;
 mod kubernetes;
 mod oci_defaults;
+mod protected_memory;
 mod shared;
 mod zram;
 
@@ -341,5 +348,6 @@ pub use ecs::*;
 pub use hugepages::*;
 pub use kubernetes::*;
 pub use oci_defaults::*;
+pub use protected_memory::*;
 pub use shared::*;
 pub use zram::*;

@@ -15,9 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `KubeletDraDriversNonNvidiaV1`, a model for
   `settings.kubelet-dra-drivers` with only the `net` settings, for variants
   without the NVIDIA GPU DRA driver ([#166])
+- Added `settings.kubernetes.kubelet-protected-memory` and
+  `settings.container-runtime.protected-memory` to set how much of the
+  kubelet's and the container runtime's memory is protected from reclaim
+  ([#163])
 
 - See [unreleased changes here]
 
+[#163]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/pull/163
 [#166]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/pull/166
 
 [unreleased changes here]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/compare/bottlerocket-settings-models-v0.33.0...HEAD
