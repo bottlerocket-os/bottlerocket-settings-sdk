@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Added `settings.kubelet-device-plugins.nvidia.disable-health-checks` to set
+  the NVIDIA device plugin's `DP_DISABLE_HEALTHCHECKS`, so the listed Xids (or
+  `all`) don't mark GPUs unhealthy
+
 - See [unreleased changes here]
 
 [unreleased changes here]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/compare/bottlerocket-settings-models-v0.33.0...HEAD

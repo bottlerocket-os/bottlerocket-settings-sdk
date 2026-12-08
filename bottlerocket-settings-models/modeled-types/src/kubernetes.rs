@@ -11,11 +11,12 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use bottlerocket_model_derive::model;
 use serde::de::Error as _;
 use serde_json::Value;
-use snafu::{ensure, ResultExt};
-use std::collections::HashMap;
+use snafu::{ensure, OptionExt, ResultExt};
+use std::collections::{BTreeSet, HashMap};
 use std::convert::TryFrom;
 use std::fmt::{self, Display, Formatter};
 use std::net::IpAddr;
+use std::num::NonZeroU64;
 
 use crate::SingleLineString;
 
@@ -1714,6 +1715,72 @@ pub struct NvidiaDevicePluginSettings {
     mps: NvidiaMpsSettings,
     device_partitioning_strategy: NvidiaDevicePartitioningStrategy,
     mig: NvidiaMigSettings,
+    disable_health_checks: NvidiaDisableHealthChecks,
+}
+
+/// NvidiaDisableHealthChecks sets the device plugin's `DP_DISABLE_HEALTHCHECKS` environment
+/// variable, which stops the listed Xid events from marking GPUs unhealthy.
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase", try_from = "NvidiaDisableHealthChecksInput")]
+pub enum NvidiaDisableHealthChecks {
+    All,
+    #[serde(untagged)]
+    Xids(BTreeSet<NonZeroU64>),
+}
+
+impl NvidiaDisableHealthChecks {
+    pub const ALL: &'static str = "all";
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum NvidiaDisableHealthChecksInput {
+    Keyword(String),
+    Xids(Vec<Value>),
+    Other(Value),
+}
+
+impl TryFrom<NvidiaDisableHealthChecksInput> for NvidiaDisableHealthChecks {
+    type Error = error::Error;
+
+    fn try_from(input: NvidiaDisableHealthChecksInput) -> Result<Self, Self::Error> {
+        match input {
+            NvidiaDisableHealthChecksInput::Keyword(keyword) => {
+                let normalized = keyword.trim().to_lowercase();
+                match normalized.as_str() {
+                    Self::ALL => Ok(Self::All),
+                    "" => Ok(Self::Xids(BTreeSet::new())),
+                    _ => error::InvalidNvidiaDisableHealthChecksKeywordSnafu { input: keyword }
+                        .fail(),
+                }
+            }
+            NvidiaDisableHealthChecksInput::Xids(entries) => {
+                let input = Value::from(entries.clone()).to_string();
+                let mut xids = BTreeSet::new();
+                for entry in &entries {
+                    let xid = entry
+                        .as_u64()
+                        .with_context(|| error::InvalidNvidiaXidSnafu {
+                            input: &input,
+                            entry: entry.to_string(),
+                        })?;
+                    let xid = NonZeroU64::new(xid)
+                        .context(error::NvidiaXidZeroSnafu { input: &input })?;
+                    ensure!(
+                        xids.insert(xid),
+                        error::DuplicateNvidiaXidSnafu { input: &input, xid }
+                    );
+                }
+                Ok(Self::Xids(xids))
+            }
+            NvidiaDisableHealthChecksInput::Other(value) => {
+                error::InvalidNvidiaDisableHealthChecksTypeSnafu {
+                    input: value.to_string(),
+                }
+                .fail()
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
@@ -1892,6 +1959,7 @@ mod test_dranet_advertised_devices {
 #[cfg(test)]
 mod test_nvidia_device_plugins {
     use super::*;
+    use test_case::test_case;
 
     fn helper_with_device_list_strategy(
         device_list_strategy: Option<NvidiaDeviceListStrategy>,
@@ -1921,6 +1989,128 @@ mod test_nvidia_device_plugins {
         let json = r#"{}"#;
         let settings: NvidiaDevicePluginSettings = serde_json::from_str(json).unwrap();
         assert_eq!(settings.enabled, None);
+    }
+
+    fn xid_set(xids: &[u64]) -> BTreeSet<NonZeroU64> {
+        xids.iter()
+            .map(|xid| NonZeroU64::new(*xid).unwrap())
+            .collect()
+    }
+
+    fn parse_disable_health_checks(value: &str) -> Result<NvidiaDevicePluginSettings, String> {
+        serde_json::from_str(&format!(r#"{{"disable-health-checks":{value}}}"#))
+            .map_err(|e| e.to_string())
+    }
+
+    #[test_case(r#""all""#; "lowercase")]
+    #[test_case(r#""ALL""#; "uppercase")]
+    #[test_case(r#"" All ""#; "mixed case with spaces")]
+    #[test_case(r#""\tall\n""#; "tab and newline")]
+    fn disable_health_checks_all(value: &str) {
+        let settings = parse_disable_health_checks(value).unwrap();
+        assert_eq!(
+            settings.disable_health_checks,
+            Some(NvidiaDisableHealthChecks::All)
+        );
+        assert_eq!(
+            serde_json::to_string(&settings).unwrap(),
+            r#"{"disable-health-checks":"all"}"#
+        );
+    }
+
+    #[test_case(r#""""#; "empty string")]
+    #[test_case(r#""  ""#; "whitespace string")]
+    #[test_case("[]"; "empty list")]
+    fn disable_health_checks_restores_default(value: &str) {
+        let settings = parse_disable_health_checks(value).unwrap();
+        assert_eq!(
+            settings.disable_health_checks,
+            Some(NvidiaDisableHealthChecks::Xids(BTreeSet::new()))
+        );
+        assert_eq!(
+            serde_json::to_string(&settings).unwrap(),
+            r#"{"disable-health-checks":[]}"#
+        );
+    }
+
+    #[test_case("[94]", &[94]; "single xid")]
+    #[test_case("[94,119]", &[94, 119]; "two xids")]
+    #[test_case("[13,31,43,45,68,109]", &[13, 31, 43, 45, 68, 109]; "plugin built-in xids")]
+    #[test_case("[18446744073709551615]", &[u64::MAX]; "u64 max")]
+    fn disable_health_checks_xid_list(value: &str, xids: &[u64]) {
+        let settings = parse_disable_health_checks(value).unwrap();
+        assert_eq!(
+            settings.disable_health_checks,
+            Some(NvidiaDisableHealthChecks::Xids(xid_set(xids)))
+        );
+        let written = serde_json::to_string(&settings).unwrap();
+        let read_back: NvidiaDevicePluginSettings = serde_json::from_str(&written).unwrap();
+        assert_eq!(read_back, settings);
+    }
+
+    #[test_case(r#"{}"#; "absent")]
+    #[test_case(r#"{"disable-health-checks":null}"#; "null")]
+    fn disable_health_checks_unset(json: &str) {
+        let settings: NvidiaDevicePluginSettings = serde_json::from_str(json).unwrap();
+        assert_eq!(settings.disable_health_checks, None);
+        assert_eq!(serde_json::to_string(&settings).unwrap(), "{}");
+    }
+
+    // TOML reports every integer as i64.
+    #[test_case(94; "positive")]
+    #[test_case(-94; "negative")]
+    fn disable_health_checks_rejects_bare_i64(bare: i64) {
+        use serde::de::value::{Error, I64Deserializer};
+        use serde::de::IntoDeserializer;
+
+        let deserializer: I64Deserializer<Error> = bare.into_deserializer();
+        let err = NvidiaDisableHealthChecks::deserialize(deserializer).unwrap_err();
+        assert!(err.to_string().contains("invalid type"), "{err}");
+    }
+
+    // TOML reports every integer as i64.
+    #[test_case(vec![94], &[94]; "single xid")]
+    #[test_case(vec![94, 119], &[94, 119]; "two xids")]
+    fn disable_health_checks_accepts_i64_list(input: Vec<i64>, xids: &[u64]) {
+        use serde::de::value::{Error, SeqDeserializer};
+        use serde::de::IntoDeserializer;
+
+        let list: SeqDeserializer<_, Error> = input.into_deserializer();
+        assert_eq!(
+            NvidiaDisableHealthChecks::deserialize(list).unwrap(),
+            NvidiaDisableHealthChecks::Xids(xid_set(xids))
+        );
+    }
+
+    // Strings other than "all" and "".
+    #[test_case(r#""94""#; "xid as string")]
+    #[test_case(r#""94,119""#; "comma separated string")]
+    #[test_case(r#""none""#; "none keyword")]
+    #[test_case(r#""xids""#; "upstream xids alias")]
+    #[test_case(r#""all,94""#; "all combined with xid")]
+    // Lists that break the rules.
+    #[test_case("[0]"; "xid zero")]
+    #[test_case("[94,0]"; "xid zero in list")]
+    #[test_case("[94,94]"; "duplicate xid")]
+    #[test_case(r#"["94"]"#; "string entry")]
+    #[test_case("[-94]"; "negative entry")]
+    #[test_case("[94.5]"; "decimal entry")]
+    #[test_case("[18446744073709551616]"; "entry over u64 max")]
+    #[test_case("[true]"; "boolean entry")]
+    #[test_case("[[94]]"; "nested list entry")]
+    // Not a string or a list.
+    #[test_case("94"; "bare number")]
+    #[test_case("-94"; "negative number")]
+    #[test_case("94.5"; "decimal")]
+    #[test_case("true"; "boolean")]
+    #[test_case(r#"{"xid":94}"#; "map")]
+    fn disable_health_checks_rejected(value: &str) {
+        let err = parse_disable_health_checks(value).unwrap_err();
+        assert!(
+            err.contains(error::NVIDIA_DISABLE_HEALTH_CHECKS_INVALID)
+                && err.contains(error::NVIDIA_DISABLE_HEALTH_CHECKS_ACCEPTED_VALUES),
+            "{value}: {err}"
+        );
     }
 
     #[test]
@@ -1985,7 +2175,8 @@ mod test_nvidia_device_plugins {
                 time_slicing: None,
                 mps: None,
                 device_partitioning_strategy: None,
-                mig: None
+                mig: None,
+                disable_health_checks: None,
             }
         );
         let results = serde_json::to_string(&nvidia_device_plugins).unwrap();
@@ -2010,7 +2201,8 @@ mod test_nvidia_device_plugins {
                 time_slicing: None,
                 mps: None,
                 device_partitioning_strategy: None,
-                mig: None
+                mig: None,
+                disable_health_checks: None,
             }
         );
 
@@ -2043,7 +2235,8 @@ mod test_nvidia_device_plugins {
                 time_slicing: None,
                 mps: None,
                 device_partitioning_strategy: Some(NvidiaDevicePartitioningStrategy::MIG),
-                mig: None
+                mig: None,
+                disable_health_checks: None,
             }
         );
 
@@ -2075,6 +2268,7 @@ mod test_nvidia_device_plugins {
                         MigProfile::try_from("1g.5gb").unwrap()
                     )]))
                 }),
+                disable_health_checks: None,
             }
         );
 
