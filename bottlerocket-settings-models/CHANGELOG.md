@@ -7,20 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
-### Added
-
-- Added `settings.kubelet-device-plugins.nvidia.disable-health-checks` to set
-  the NVIDIA device plugin's `DP_DISABLE_HEALTHCHECKS`, so the listed Xids (or
-  `all`) don't mark GPUs unhealthy
-- Added `KubeletDraDriversNonNvidiaV1`, a model for
-  `settings.kubelet-dra-drivers` with only the `net` settings, for variants
-  without the NVIDIA GPU DRA driver ([#166])
-
 - See [unreleased changes here]
 
-[#166]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/pull/166
+[unreleased changes here]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/compare/bottlerocket-settings-models-v0.34.0...HEAD
 
-[unreleased changes here]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/compare/bottlerocket-settings-models-v0.33.0...HEAD
+## [0.34.0] - 2026-12-11
+
+### Added
+
+- Added `settings.kubelet-device-plugins.nvidia.disable-health-checks` to set the NVIDIA device plugin's `DP_DISABLE_HEALTHCHECKS`, so the listed Xids (or `all`) don't mark GPUs unhealthy ([#168])
+- Added `KubeletDraDriversNonNvidiaV1`, a model for `settings.kubelet-dra-drivers` with only the `net` settings, for variants without the NVIDIA GPU DRA driver ([#166])
+- Added a list of server objects at `settings.ntp.time-servers` to set the class and options of each time server ([#157])
+
+[#157]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/pull/157
+[#166]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/pull/166
+[#168]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/pull/168
+
+[0.34.0]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/compare/bottlerocket-settings-models-v0.33.0...bottlerocket-settings-models-v0.34.0
 
 ## [0.33.0] - 2026-11-03
 
