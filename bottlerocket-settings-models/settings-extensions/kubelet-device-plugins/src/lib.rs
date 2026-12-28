@@ -124,6 +124,26 @@ mod test {
         );
     }
 
+    #[test]
+    fn test_serde_kubelet_device_plugins_with_gdrcopy_enabled() {
+        let test_json = r#"{"nvidia":{"device-list-strategy":"cdi-cri","gdrcopy-enabled":true}}"#;
+        let device_plugins: KubeletDevicePluginsV1 = serde_json::from_str(test_json).unwrap();
+        assert_eq!(
+            device_plugins,
+            KubeletDevicePluginsV1 {
+                nvidia: Some(NvidiaDevicePluginSettings {
+                    device_list_strategy: Some(NvidiaDeviceListStrategy::Scalar(
+                        NvidiaDeviceListStrategyValues::CdiCri
+                    )),
+                    gdrcopy_enabled: Some(true),
+                    ..NvidiaDevicePluginSettings::default()
+                })
+            }
+        );
+        assert_eq!(serde_json::to_string(&device_plugins).unwrap(), test_json);
+        assert!(KubeletDevicePluginsV1::validate(device_plugins, None).is_ok());
+    }
+
     #[test_case(r#""""#; "empty string")]
     #[test_case("[]"; "empty list")]
     fn test_serde_kubelet_device_plugins_empty_disable_health_checks(value: &str) {
@@ -185,6 +205,7 @@ mod test {
                         )]))
                     }),
                     disable_health_checks: None,
+                    gdrcopy_enabled: None,
                 })
             }
         );
@@ -222,6 +243,7 @@ mod test {
                         )]))
                     }),
                     disable_health_checks: None,
+                    gdrcopy_enabled: None,
                 })
             }
         );
