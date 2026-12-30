@@ -9,7 +9,7 @@ validation when deserialized. These types should be modeled as a struct with a s
 called `inner`.
 
 The user of the macro implements `TryFrom<&str>`, and the macro will derive implementations for
-`TryFrom<String>`, `serde::Deserialize`, `serde::Serialize`, `Deref`, `Borrow<String>`,
+`TryFrom<String>`, `FromStr`, `serde::Deserialize`, `serde::Serialize`, `Deref`, `Borrow<String>`,
 `Borrow<str>`, `AsRef<str>`, `Display`, `Into<String>`, `PartialEq<str>`, `PartialEq<&str>`, and
 `PartialEq<String>`.
 
@@ -42,6 +42,9 @@ string_impls_for!(Vegetable, "Vegetable");
 
 let cucumber = Vegetable::try_from("cucumber").unwrap();
 assert_eq!(cucumber.to_string(), "cucumber");
+
+let leek: Vegetable = "leek".parse().unwrap();
+assert_eq!(leek, "leek");
 ```
 !*/
 #[macro_export]
@@ -55,6 +58,14 @@ macro_rules! string_impls_for {
 
             fn try_from(input: String) -> std::result::Result<Self, Self::Error> {
                 Self::try_from(input.as_ref())
+            }
+        }
+
+        impl std::str::FromStr for $for {
+            type Err = <Self as TryFrom<&'static str>>::Error;
+
+            fn from_str(input: &str) -> std::result::Result<Self, Self::Err> {
+                Self::try_from(input)
             }
         }
 
