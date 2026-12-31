@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Added `settings.kubelet-device-plugins.nvidia.gdrcopy-enabled` to set the
+  NVIDIA device plugin's `gdrcopyEnabled` flag, so containers that request GPUs
+  also get the GDRCopy device `/dev/gdrdrv`
+
 - See [unreleased changes here]
 
 [unreleased changes here]: https://github.com/bottlerocket-os/bottlerocket-settings-sdk/compare/bottlerocket-settings-models-v0.34.0...HEAD

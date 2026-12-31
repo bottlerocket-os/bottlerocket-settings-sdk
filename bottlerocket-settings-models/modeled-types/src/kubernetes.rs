@@ -1716,6 +1716,7 @@ pub struct NvidiaDevicePluginSettings {
     device_partitioning_strategy: NvidiaDevicePartitioningStrategy,
     mig: NvidiaMigSettings,
     disable_health_checks: NvidiaDisableHealthChecks,
+    gdrcopy_enabled: bool,
 }
 
 /// NvidiaDisableHealthChecks sets the device plugin's `DP_DISABLE_HEALTHCHECKS` environment
@@ -1991,6 +1992,22 @@ mod test_nvidia_device_plugins {
         assert_eq!(settings.enabled, None);
     }
 
+    #[test_case(r#"{"gdrcopy-enabled":true}"#, Some(true); "true")]
+    #[test_case(r#"{"gdrcopy-enabled":false}"#, Some(false); "false")]
+    #[test_case(r#"{}"#, None; "absent")]
+    fn nvidia_device_plugin_gdrcopy_enabled(json: &str, expected: Option<bool>) {
+        let settings: NvidiaDevicePluginSettings = serde_json::from_str(json).unwrap();
+        assert_eq!(settings.gdrcopy_enabled, expected);
+        assert_eq!(serde_json::to_string(&settings).unwrap(), json);
+    }
+
+    #[test_case(r#""true""#; "string")]
+    #[test_case("1"; "number")]
+    fn nvidia_device_plugin_gdrcopy_enabled_rejects_non_bool(value: &str) {
+        let json = format!(r#"{{"gdrcopy-enabled":{value}}}"#);
+        assert!(serde_json::from_str::<NvidiaDevicePluginSettings>(&json).is_err());
+    }
+
     fn xid_set(xids: &[u64]) -> BTreeSet<NonZeroU64> {
         xids.iter()
             .map(|xid| NonZeroU64::new(*xid).unwrap())
@@ -2177,6 +2194,7 @@ mod test_nvidia_device_plugins {
                 device_partitioning_strategy: None,
                 mig: None,
                 disable_health_checks: None,
+                gdrcopy_enabled: None,
             }
         );
         let results = serde_json::to_string(&nvidia_device_plugins).unwrap();
@@ -2203,6 +2221,7 @@ mod test_nvidia_device_plugins {
                 device_partitioning_strategy: None,
                 mig: None,
                 disable_health_checks: None,
+                gdrcopy_enabled: None,
             }
         );
 
@@ -2237,6 +2256,7 @@ mod test_nvidia_device_plugins {
                 device_partitioning_strategy: Some(NvidiaDevicePartitioningStrategy::MIG),
                 mig: None,
                 disable_health_checks: None,
+                gdrcopy_enabled: None,
             }
         );
 
@@ -2269,6 +2289,7 @@ mod test_nvidia_device_plugins {
                     )]))
                 }),
                 disable_health_checks: None,
+                gdrcopy_enabled: None,
             }
         );
 
